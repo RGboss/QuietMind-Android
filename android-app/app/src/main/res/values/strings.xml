@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">AI Voice Copilot</string>
+    <string name="notification_listener_label">AI Voice Copilot Notification Access</string>
+</resources>
