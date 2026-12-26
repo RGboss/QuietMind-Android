@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.map
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "copilot_settings")
 
 const val DEFAULT_BACKEND_URL = "http://127.0.0.1:8004"
+const val DEFAULT_EOD_SUMMARY_TIME = "20:00"
 
 data class AppSettings(
     val backendUrl: String = DEFAULT_BACKEND_URL,
@@ -20,7 +21,9 @@ data class AppSettings(
     val blocklist: Set<String> = emptySet(),
     val localOnly: Boolean = false,
     val autoSync: Boolean = true,
-    val muted: Boolean = false
+    val muted: Boolean = false,
+    val eodSummaryTime: String = DEFAULT_EOD_SUMMARY_TIME,
+    val callScreeningEnabled: Boolean = true
 )
 
 class SettingsRepository(private val context: Context) {
@@ -31,6 +34,8 @@ class SettingsRepository(private val context: Context) {
         val localOnly = booleanPreferencesKey("local_only")
         val autoSync = booleanPreferencesKey("auto_sync")
         val muted = booleanPreferencesKey("muted")
+        val eodSummaryTime = stringPreferencesKey("eod_summary_time")
+        val callScreeningEnabled = booleanPreferencesKey("call_screening_enabled")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -40,7 +45,9 @@ class SettingsRepository(private val context: Context) {
             blocklist = parseRuleText(prefs[Keys.blocklist].orEmpty()),
             localOnly = prefs[Keys.localOnly] ?: false,
             autoSync = prefs[Keys.autoSync] ?: true,
-            muted = prefs[Keys.muted] ?: false
+            muted = prefs[Keys.muted] ?: false,
+            eodSummaryTime = normalizeTime(prefs[Keys.eodSummaryTime] ?: DEFAULT_EOD_SUMMARY_TIME),
+            callScreeningEnabled = prefs[Keys.callScreeningEnabled] ?: true
         )
     }
 
@@ -68,7 +75,26 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.muted] = enabled }
     }
 
+    suspend fun setCallScreeningEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.callScreeningEnabled] = enabled }
+    }
+
+    suspend fun setEodSummaryTime(time: String) {
+        context.dataStore.edit {
+            it[Keys.eodSummaryTime] = normalizeTime(time)
+        }
+    }
+
     companion object {
+        private val TIME_PATTERN = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
+
+        fun isValidTime(time: String): Boolean = TIME_PATTERN.matches(time.trim())
+
+        fun normalizeTime(time: String): String {
+            val trimmed = time.trim()
+            return if (isValidTime(trimmed)) trimmed else DEFAULT_EOD_SUMMARY_TIME
+        }
+
         fun parseRuleText(text: String): Set<String> {
             return text.split(',', '\n', ';')
                 .map { it.trim() }

@@ -7,7 +7,9 @@ import com.aivoice.copilot.data.local.SyncState
 import com.aivoice.copilot.data.prefs.AppSettings
 import com.aivoice.copilot.data.prefs.SettingsRepository
 import com.aivoice.copilot.data.remote.ApiProvider
+import com.aivoice.copilot.data.remote.CallLogRequest
 import com.aivoice.copilot.data.remote.CopilotApi
+import com.aivoice.copilot.data.remote.EodSummaryRequest
 import com.aivoice.copilot.data.remote.NotificationCreateRequest
 import com.aivoice.copilot.data.remote.NotificationDto
 import com.aivoice.copilot.data.remote.ReplyDraftRequest
@@ -15,8 +17,10 @@ import com.aivoice.copilot.data.remote.VoiceCommandRequest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 class NotificationRepository(
@@ -448,6 +452,166 @@ class NotificationRepository(
         } catch (error: Exception) {
             false to (error.message ?: "Connection failed")
         }
+    }
+
+    suspend fun getEodSummary(
+        callLogs: List<CallLogRequest> = emptyList(),
+        remoteRefresh: Boolean = true
+    ): EodSummaryUiModel {
+        val settings = settingsRepository.settings.first()
+        val local = buildLocalEodSummary(callLogs)
+        if (settings.localOnly || !remoteRefresh) return local
+        return try {
+            val dto = if (callLogs.isEmpty()) {
+                api().eodSummary()
+            } else {
+                api().eodSummaryPost(EodSummaryRequest(call_logs = callLogs))
+            }
+            val eod = dto.eod_summary
+            val remoteSteps = dto.next_steps.orEmpty().mapNotNull { step ->
+                val action = step.action.ifBlank { step.title }.trim()
+                if (action.isBlank()) {
+                    null
+                } else {
+                    NextStepUiModel(
+                        priority = step.priority.ifBlank { "medium" }.lowercase(),
+                        title = step.title.ifBlank { action.trimEnd('.') },
+                        action = action,
+                        reason = step.reason
+                    )
+                }
+            }
+            val totalNotifications = if (eod.total_notifications > 0) {
+                eod.total_notifications
+            } else {
+                eod.total
+            }
+            val callLogsCount = if (eod.call_logs_count > 0) {
+                eod.call_logs_count
+            } else {
+                eod.call_log_count
+            }
+            EodSummaryUiModel(
+                summary = eod.summary.ifBlank { eod.text }.ifBlank { local.summary },
+                source = dto.summary_source?.takeIf { it.isNotBlank() }
+                    ?: eod.source.ifBlank { "backend" },
+                usedAi = dto.used_ai || eod.used_ai,
+                date = dto.date.ifBlank { eod.date },
+                totalNotifications = totalNotifications,
+                unread = eod.unread,
+                highPriority = eod.high_priority,
+                callLogsCount = callLogsCount,
+                nextSteps = remoteSteps.ifEmpty { local.nextSteps },
+                fromRemote = true,
+                message = null
+            )
+        } catch (error: Exception) {
+            local.copy(
+                message = "Backend unavailable (${error.message ?: "offline"}). Showing local EOD summary."
+            )
+        }
+    }
+
+    private suspend fun buildLocalEodSummary(callLogs: List<CallLogRequest>): EodSummaryUiModel {
+        val dayStart = LocalDate.now()
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val today = dao.getAll().filter { it.receivedAt >= dayStart }
+        val byCategory = today.groupingBy { it.category }.eachCount()
+        val byPriority = today.groupingBy { it.priority }.eachCount()
+        val unreadItems = today.filter { !it.isRead }
+        val highPriority = byPriority["high"] ?: 0
+        val missedCalls = callLogs.filter { it.direction?.contains("missed", ignoreCase = true) == true }
+
+        val summary = if (today.isEmpty() && callLogs.isEmpty()) {
+            "No notifications or call logs to summarize for today."
+        } else {
+            val parts = mutableListOf<String>()
+            if (today.isNotEmpty()) {
+                parts += "You received ${today.size} notification${if (today.size == 1) "" else "s"} today: " +
+                    "$highPriority high priority and ${unreadItems.size} unread."
+                val top = today.sortedWith(
+                    compareBy<NotificationEntity> { priorityRank(it.priority) }
+                        .thenByDescending { it.receivedAt }
+                ).take(3).joinToString("; ") { "${it.title} from ${it.appName}" }
+                if (top.isNotBlank()) parts += "Top items: $top."
+            } else {
+                parts += "No notifications were recorded today."
+            }
+            if (callLogs.isNotEmpty()) {
+                val missedText = if (missedCalls.isNotEmpty()) ", including ${missedCalls.size} missed" else ""
+                parts += "${callLogs.size} call log${if (callLogs.size == 1) "" else "s"} were included$missedText."
+            }
+            parts.joinToString(" ")
+        }
+
+        val steps = mutableListOf<NextStepUiModel>()
+        missedCalls.take(3).forEach { call ->
+            val contact = call.contact_name?.takeIf { it.isNotBlank() } ?: "unknown caller"
+            steps += NextStepUiModel(
+                priority = "high",
+                title = "Return missed call to $contact",
+                action = "Return missed call to $contact.",
+                reason = "Missed call recorded recently."
+            )
+        }
+        unreadItems.sortedWith(
+            compareBy<NotificationEntity> { priorityRank(it.priority) }
+                .thenByDescending { it.receivedAt }
+        ).take(6).forEach { item ->
+            if (item.priority == "low" && item.category in listOf("promotions", "system", "other")) {
+                return@forEach
+            }
+            val action = when {
+                item.priority == "high" && item.category == "finance" ->
+                    "Review payment or finance alert: ${item.title} (${item.appName})."
+                item.priority == "high" ->
+                    "Review high-priority notification: ${item.title} (${item.appName})."
+                item.category == "work" ->
+                    "Follow up on work notification: ${item.title} (${item.appName})."
+                item.category == "finance" ->
+                    "Check finance notification: ${item.title} (${item.appName})."
+                item.category == "social" ->
+                    "Respond to message: ${item.title} (${item.appName})."
+                else ->
+                    "Review notification: ${item.title} (${item.appName})."
+            }
+            steps += NextStepUiModel(
+                priority = item.priority,
+                title = action.trimEnd('.'),
+                action = action,
+                reason = "${item.category} notification from ${item.appName}"
+            )
+        }
+        val remainingUnread = unreadItems.size - steps.count { it.reason.contains("notification from") }
+        if (remainingUnread > 0 && steps.size < 8) {
+            steps += NextStepUiModel(
+                priority = "low",
+                title = "Review remaining unread notifications",
+                action = "Review $remainingUnread remaining unread notification(s).",
+                reason = "Unread notifications left at end of day."
+            )
+        }
+        return EodSummaryUiModel(
+            summary = summary,
+            source = "local_computed",
+            usedAi = false,
+            date = LocalDate.now().toString(),
+            totalNotifications = today.size,
+            unread = unreadItems.size,
+            highPriority = highPriority,
+            callLogsCount = callLogs.size,
+            nextSteps = steps.sortedBy { priorityRank(it.priority) }.take(8),
+            fromRemote = false,
+            message = null
+        )
+    }
+
+    private fun priorityRank(priority: String?): Int = when (priority?.lowercase()) {
+        "high" -> 0
+        "medium" -> 1
+        else -> 2
     }
 
     private suspend fun api(): CopilotApi {

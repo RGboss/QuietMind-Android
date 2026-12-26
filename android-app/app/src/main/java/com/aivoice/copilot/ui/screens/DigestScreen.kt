@@ -10,19 +10,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aivoice.copilot.data.repository.DigestUiModel
@@ -30,7 +35,13 @@ import com.aivoice.copilot.ui.CopilotViewModel
 import com.aivoice.copilot.ui.components.EmptyState
 import com.aivoice.copilot.ui.components.NotificationCard
 import com.aivoice.copilot.ui.components.SectionCard
+import com.aivoice.copilot.ui.components.StatPill
 import com.aivoice.copilot.ui.components.StatusBadge
+import com.aivoice.copilot.ui.components.priorityColors
+import com.aivoice.copilot.ui.components.priorityDotColor
+import com.aivoice.copilot.ui.theme.CyberCyan
+import com.aivoice.copilot.ui.theme.ElectricViolet
+import com.aivoice.copilot.ui.theme.NeonLime
 
 private val CATEGORIES = listOf("urgent", "finance", "work", "social", "promotions", "system", "other")
 private val PRIORITIES = listOf("high", "medium", "low")
@@ -49,18 +60,34 @@ fun DigestScreen(viewModel: CopilotViewModel) {
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text(
-                text = if (settings.localOnly) "Local digest" else "Notification digest",
-                style = MaterialTheme.typography.headlineMedium
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (settings.localOnly) "Local digest" else "Notification digest",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Summary of your captured notifications",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         item {
-            SectionCard(title = "Filters") {
-                Text("Category", style = MaterialTheme.typography.labelSmall)
+            SectionCard(
+                title = "Filters",
+                subtitle = "Narrow down your digest",
+                icon = Icons.Default.FilterList
+            ) {
+                Text(
+                    "Category",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -78,11 +105,15 @@ fun DigestScreen(viewModel: CopilotViewModel) {
                                     if (filters.category == category) null else category
                                 )
                             },
-                            label = { Text(category) }
+                            label = { Text(category.replaceFirstChar { it.uppercase() }) }
                         )
                     }
                 }
-                Text("Priority", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    "Priority",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -100,11 +131,12 @@ fun DigestScreen(viewModel: CopilotViewModel) {
                                     if (filters.priority == priority) null else priority
                                 )
                             },
-                            label = { Text(priority) }
+                            label = { Text(priority.replaceFirstChar { it.uppercase() }) }
                         )
                     }
                 }
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -118,7 +150,8 @@ fun DigestScreen(viewModel: CopilotViewModel) {
                     }
                     Button(
                         onClick = { viewModel.refreshDigest(remoteRefresh = true) },
-                        enabled = !loading
+                        enabled = !loading,
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text(if (loading) "Refreshing..." else "Refresh")
                     }
@@ -126,7 +159,13 @@ fun DigestScreen(viewModel: CopilotViewModel) {
             }
         }
         if (loading) {
-            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+            item {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
         }
         item {
             DigestSummaryCard(digest = digest, localOnly = settings.localOnly)
@@ -147,14 +186,56 @@ fun DigestScreen(viewModel: CopilotViewModel) {
 
 @Composable
 private fun DigestSummaryCard(digest: DigestUiModel, localOnly: Boolean) {
-    SectionCard(title = "Summary") {
+    val scheme = MaterialTheme.colorScheme
+    SectionCard(
+        title = "Summary",
+        subtitle = "Overview of the filtered set",
+        icon = Icons.Default.Info
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StatPill(
+                emoji = "🗂️",
+                label = "Total",
+                value = digest.total.toString(),
+                accent = ElectricViolet,
+                modifier = Modifier.weight(1f)
+            )
+            StatPill(
+                emoji = "🔥",
+                label = "Unread",
+                value = digest.unread.toString(),
+                accent = CyberCyan,
+                modifier = Modifier.weight(1f)
+            )
+            StatPill(
+                emoji = "🏷️",
+                label = "Categories",
+                value = digest.countsByCategory.size.toString(),
+                accent = NeonLime,
+                modifier = Modifier.weight(1f)
+            )
+        }
         if (digest.summary.isNotBlank()) {
-            Text(text = digest.summary, style = MaterialTheme.typography.bodyMedium)
+            Surface(
+                color = scheme.surfaceVariant,
+                contentColor = scheme.onSurface,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = digest.summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(14.dp)
+                )
+            }
         } else {
             Text(
                 text = "No summary yet.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = scheme.onSurfaceVariant
             )
         }
         Row(
@@ -163,40 +244,69 @@ private fun DigestSummaryCard(digest: DigestUiModel, localOnly: Boolean) {
         ) {
             StatusBadge(
                 if (localOnly) "local only" else if (digest.fromRemote) "backend" else "local",
-                MaterialTheme.colorScheme.secondaryContainer,
-                MaterialTheme.colorScheme.onSecondaryContainer
+                scheme.secondaryContainer,
+                scheme.onSecondaryContainer
             )
             StatusBadge(
                 "source: ${digest.summarySource}",
-                MaterialTheme.colorScheme.surfaceVariant,
-                MaterialTheme.colorScheme.onSurfaceVariant
+                scheme.surfaceVariant,
+                scheme.onSurfaceVariant
             )
         }
-        Text(
-            text = "${digest.total} total · ${digest.unread} unread",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         if (digest.countsByPriority.isNotEmpty()) {
             Text(
-                text = "Priority: " + digest.countsByPriority.entries.joinToString(", ") { "${it.key} ${it.value}" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "Priority",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
             )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                digest.countsByPriority.entries.forEach { (priority, count) ->
+                    val (container, content) = priorityColors(priority)
+                    StatusBadge(
+                        text = "${priority.replaceFirstChar { it.uppercase() }} $count",
+                        containerColor = container,
+                        contentColor = content,
+                        dotColor = priorityDotColor(priority)
+                    )
+                }
+            }
         }
         if (digest.countsByCategory.isNotEmpty()) {
             Text(
-                text = "Categories: " + digest.countsByCategory.entries.joinToString(", ") { "${it.key} ${it.value}" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "Categories",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
             )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                digest.countsByCategory.entries.forEach { (category, count) ->
+                    StatusBadge(
+                        text = "${category.replaceFirstChar { it.uppercase() }} $count",
+                        containerColor = scheme.surfaceVariant,
+                        contentColor = scheme.onSurfaceVariant
+                    )
+                }
+            }
         }
         digest.message?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
+            Surface(
+                color = scheme.errorContainer,
+                contentColor = scheme.onErrorContainer,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }
+

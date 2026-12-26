@@ -30,4 +30,15 @@ interface CopilotApi {
 
     @POST("voice/command")
     suspend fun voiceCommand(@Body payload: VoiceCommandRequest): VoiceCommandResponse
+
+    @GET("eod/summary")
+    suspend fun eodSummary(
+        @Query("call_logs") callLogs: List<String>? = null
+    ): EodSummaryResponse
+
+    @POST("eod/summary")
+    suspend fun eodSummaryPost(@Body payload: EodSummaryRequest): EodSummaryResponse
+
+    @POST("calls/screen")
+    suspend fun screenCall(@Body payload: CallScreenRequest): CallScreenResponse
 }
