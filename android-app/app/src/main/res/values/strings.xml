@@ -1,4 +1,5 @@
 <resources>
-    <string name="app_name">AI Voice Copilot</string>
-    <string name="notification_listener_label">AI Voice Copilot Notification Access</string>
+    <string name="app_name">QuietMind</string>
+    <string name="notification_listener_label">QuietMind Notification Access</string>
+    <string name="call_screening_label">QuietMind Call Screening</string>
 </resources>

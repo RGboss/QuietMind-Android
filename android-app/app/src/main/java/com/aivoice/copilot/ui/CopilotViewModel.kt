@@ -4,17 +4,22 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aivoice.copilot.CopilotApplication
+import com.aivoice.copilot.data.calllog.CallLogReader
 import com.aivoice.copilot.data.local.NotificationEntity
+import com.aivoice.copilot.data.local.ScreenedCallEntity
 import com.aivoice.copilot.data.prefs.AppSettings
 import com.aivoice.copilot.data.prefs.SettingsRepository
 import com.aivoice.copilot.data.remote.ApiProvider
 import com.aivoice.copilot.data.repository.DigestFilters
 import com.aivoice.copilot.data.repository.DigestUiModel
+import com.aivoice.copilot.data.repository.EodSummaryUiModel
+import com.aivoice.copilot.notifications.EodSummaryScheduler
 import com.aivoice.copilot.voice.SpeechUiState
 import com.aivoice.copilot.voice.VoiceRecognizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -46,6 +51,7 @@ class CopilotViewModel(application: Application) : AndroidViewModel(application)
     private val container = (application as CopilotApplication).container
     private val repository = container.notificationRepository
     private val settingsRepository = container.settingsRepository
+    private val callScreeningRepository = container.callScreeningRepository
     private val speechRecognizer = VoiceRecognizer(application)
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -56,6 +62,10 @@ class CopilotViewModel(application: Application) : AndroidViewModel(application)
 
     val pendingCount: StateFlow<Int> = repository.observePendingCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val screenedCalls: StateFlow<List<ScreenedCallEntity>> =
+        callScreeningRepository.observeScreenedCalls()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val speechState: StateFlow<SpeechUiState> = speechRecognizer.state
 
@@ -88,6 +98,12 @@ class CopilotViewModel(application: Application) : AndroidViewModel(application)
 
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice
+
+    private val _eodSummary = MutableStateFlow(EodSummaryUiModel())
+    val eodSummary: StateFlow<EodSummaryUiModel> = _eodSummary
+
+    private val _eodLoading = MutableStateFlow(false)
+    val eodLoading: StateFlow<Boolean> = _eodLoading
 
     init {
         viewModelScope.launch {
@@ -163,6 +179,44 @@ class CopilotViewModel(application: Application) : AndroidViewModel(application)
             val (ok, message) = repository.checkHealth()
             _health.value = HealthUiState(checking = false, ok = ok, message = message)
         }
+    }
+
+    fun refreshEodSummary() {
+        if (_eodLoading.value) return
+        viewModelScope.launch {
+            _eodLoading.value = true
+            try {
+                val app = getApplication<Application>()
+                val currentSettings = settingsRepository.settings.first()
+                val callLogs = if (CallLogReader.hasPermission(app)) {
+                    CallLogReader.readRecentCalls(app)
+                } else {
+                    emptyList()
+                }
+                _eodSummary.value = repository.getEodSummary(
+                    callLogs = callLogs,
+                    remoteRefresh = !currentSettings.localOnly
+                )
+            } finally {
+                _eodLoading.value = false
+            }
+        }
+    }
+
+    fun saveEodSummaryTime(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (!SettingsRepository.isValidTime(trimmed)) {
+            _notice.value = "Enter time as HH:mm (24-hour), e.g. 20:00."
+            return false
+        }
+        val normalized = SettingsRepository.normalizeTime(trimmed)
+        viewModelScope.launch {
+            settingsRepository.setEodSummaryTime(normalized)
+            EodSummaryScheduler.schedule(getApplication(), normalized)
+            _notice.value = "EOD summary scheduled daily at $normalized."
+            refreshEodSummary()
+        }
+        return true
     }
 
     fun openDraft(notification: NotificationEntity) {
@@ -293,6 +347,7 @@ class CopilotViewModel(application: Application) : AndroidViewModel(application)
                 "Local-only mode disabled: notifications may sync to the backend."
             }
             refreshDigest(remoteRefresh = !enabled)
+            refreshEodSummary()
         }
     }
 
@@ -307,6 +362,17 @@ class CopilotViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             settingsRepository.setMuted(enabled)
             _notice.value = if (enabled) "Notification capture paused." else "Notification capture resumed."
+        }
+    }
+
+    fun setCallScreeningEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setCallScreeningEnabled(enabled)
+            _notice.value = if (enabled) {
+                "Call Screening enabled."
+            } else {
+                "Call Screening disabled."
+            }
         }
     }
 

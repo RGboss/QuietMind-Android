@@ -6,10 +6,15 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 
-@Database(entities = [NotificationEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [NotificationEntity::class, ScreenedCallEntity::class],
+    version = 2,
+    exportSchema = false
+)
 @TypeConverters(Converters::class)
 abstract class CopilotDatabase : RoomDatabase() {
     abstract fun notificationDao(): NotificationDao
+    abstract fun screenedCallDao(): ScreenedCallDao
 
     companion object {
         @Volatile

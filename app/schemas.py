@@ -10,6 +10,8 @@ Category = Literal[
 ]
 Priority = Literal["high", "medium", "low"]
 Intent = Literal["help", "digest", "list_notifications", "mute", "unmute", "unknown"]
+ScreeningAction = Literal["allow", "silence", "reject"]
+RiskLevel = Literal["low", "medium", "high"]
 
 
 class HealthResponse(BaseModel):
@@ -134,3 +136,98 @@ class VoiceCommandResponse(BaseModel):
     digest: DigestResponse | None = None
     muted: bool = False
     matched_keywords: list[str] = Field(default_factory=list)
+
+
+class CallLogEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    contact_name: str | None = Field(default=None, max_length=120)
+    name: str | None = Field(default=None, max_length=120)
+    phone_number: str | None = Field(default=None, max_length=40)
+    number: str | None = Field(default=None, max_length=40)
+    direction: str | None = Field(default=None, max_length=32)
+    call_type: str | None = Field(default=None, max_length=32)
+    type: str | None = Field(default=None, max_length=32)
+    duration_seconds: int | None = Field(default=None, ge=0)
+    duration: int | None = Field(default=None, ge=0)
+    timestamp: str | datetime | None = None
+
+
+CallLogItem = str | CallLogEntry
+
+
+class EodSummaryRequest(BaseModel):
+    call_logs: list[CallLogItem] = Field(default_factory=list, max_length=200)
+
+    @field_validator("call_logs")
+    @classmethod
+    def validate_call_logs(cls, value: list[CallLogItem]) -> list[CallLogItem]:
+        for item in value:
+            if isinstance(item, str) and len(item) > 500:
+                raise ValueError("call_logs entries must be at most 500 characters")
+        return value
+
+
+class NextStep(BaseModel):
+    priority: Priority = "medium"
+    title: str = ""
+    action: str
+    reason: str = ""
+    category: str | None = None
+    source: str = "notification"
+    notification_id: int | None = None
+
+
+class EodSummary(BaseModel):
+    summary: str
+    text: str = ""
+    source: str = "deterministic_fallback"
+    used_ai: bool = False
+    date: str
+    total_notifications: int = 0
+    total: int = 0
+    unread: int = 0
+    high_priority: int = 0
+    counts_by_category: dict[str, int] = Field(default_factory=dict)
+    counts_by_priority: dict[str, int] = Field(default_factory=dict)
+    call_logs_count: int = 0
+    call_log_count: int = 0
+    call_logs: list[str] = Field(default_factory=list)
+    highlights: list[str] = Field(default_factory=list)
+
+
+class EodSummaryResponse(BaseModel):
+    generated_at: datetime = Field(default_factory=utcnow)
+    date: str
+    eod_summary: EodSummary
+    next_steps: list[NextStep] = Field(default_factory=list)
+    summary_source: str = "deterministic_fallback"
+    used_ai: bool = False
+
+
+class CallScreenRequest(BaseModel):
+    caller_number: str = Field(min_length=1, max_length=40)
+    caller_name: str = Field(min_length=1, max_length=120)
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("caller_number", "caller_name")
+    @classmethod
+    def strip_required_text(cls, value: str, info: ValidationInfo) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError(f"{info.field_name} must not be blank")
+        return stripped
+
+    @field_validator("reason")
+    @classmethod
+    def strip_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
+class CallScreenResponse(BaseModel):
+    screening_action: ScreeningAction
+    risk_level: RiskLevel
+    suggested_reply: str

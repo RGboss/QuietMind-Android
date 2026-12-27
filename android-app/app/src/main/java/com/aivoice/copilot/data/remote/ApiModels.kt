@@ -75,3 +75,66 @@ data class VoiceCommandResponse(
     val muted: Boolean = false,
     val matched_keywords: List<String>? = null
 )
+
+
+data class CallLogRequest(
+    val contact_name: String? = null,
+    val phone_number: String? = null,
+    val direction: String? = null,
+    val duration_seconds: Long? = null,
+    val timestamp: String? = null
+)
+
+data class EodSummaryRequest(
+    val call_logs: List<CallLogRequest> = emptyList()
+)
+
+data class EodSummaryDto(
+    val summary: String = "",
+    val text: String = "",
+    val source: String = "deterministic_fallback",
+    val used_ai: Boolean = false,
+    val date: String = "",
+    val total_notifications: Int = 0,
+    val total: Int = 0,
+    val unread: Int = 0,
+    val high_priority: Int = 0,
+    val counts_by_category: Map<String, Int>? = null,
+    val counts_by_priority: Map<String, Int>? = null,
+    val call_logs_count: Int = 0,
+    val call_log_count: Int = 0,
+    val call_logs: List<String>? = null,
+    val highlights: List<String>? = null
+)
+
+data class NextStepDto(
+    val priority: String = "medium",
+    val title: String = "",
+    val action: String = "",
+    val reason: String = "",
+    val category: String? = null,
+    val source: String = "notification",
+    val notification_id: Long? = null
+)
+
+data class EodSummaryResponse(
+    val generated_at: String? = null,
+    val date: String = "",
+    val eod_summary: EodSummaryDto = EodSummaryDto(),
+    val next_steps: List<NextStepDto>? = null,
+    val summary_source: String? = null,
+    val used_ai: Boolean = false
+)
+
+
+data class CallScreenRequest(
+    val caller_number: String,
+    val caller_name: String,
+    val reason: String? = null
+)
+
+data class CallScreenResponse(
+    val screening_action: String = "allow",
+    val risk_level: String = "low",
+    val suggested_reply: String = ""
+)

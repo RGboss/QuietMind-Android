@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from app.ai import AIService
 from app.config import AISettings
 from app.database import Base, create_database
-from app.routers import health, notifications, voice
+from app.routers import calls, eod, health, notifications, voice
 from app.routers.health import SERVICE_NAME, SERVICE_VERSION
 
 
@@ -31,8 +31,8 @@ def create_app(
         version=SERVICE_VERSION,
         description=(
             "Phase 2 on-device notification ingestion, privacy-redacted cloud AI "
-            "classification, AI digest summaries, reply drafting, and voice commands "
-            "with deterministic offline fallbacks."
+            "classification, AI digest summaries, reply drafting, end-of-day "
+            "summaries, and voice commands with deterministic offline fallbacks."
         ),
     )
     app.state.engine = engine
@@ -43,5 +43,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(notifications.router)
     app.include_router(voice.router)
+    app.include_router(eod.router)
+    app.include_router(calls.router)
 
     return app

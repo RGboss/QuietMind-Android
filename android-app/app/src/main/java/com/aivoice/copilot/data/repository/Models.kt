@@ -49,3 +49,25 @@ data class SyncResult(
         return "Synced $synced of $attempted (${failed} failed)."
     }
 }
+
+
+data class NextStepUiModel(
+    val priority: String = "medium",
+    val title: String = "",
+    val action: String = "",
+    val reason: String = ""
+)
+
+data class EodSummaryUiModel(
+    val summary: String = "",
+    val source: String = "local_computed",
+    val usedAi: Boolean = false,
+    val date: String = "",
+    val totalNotifications: Int = 0,
+    val unread: Int = 0,
+    val highPriority: Int = 0,
+    val callLogsCount: Int = 0,
+    val nextSteps: List<NextStepUiModel> = emptyList(),
+    val fromRemote: Boolean = false,
+    val message: String? = null
+)
